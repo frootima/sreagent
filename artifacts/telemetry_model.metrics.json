@@ -1,0 +1,16 @@
+{
+  "rows": 630,
+  "hosts": 14,
+  "timestamps": 45,
+  "positive_rows": 56,
+  "positive_timestamps": 4,
+  "label_source": "availability < 0.999",
+  "validation_mode": "stratified grouped CV by timestamp",
+  "threshold": 0.233557709627217,
+  "average_precision": 0.23402481650092122,
+  "roc_auc": 0.7895097063215529,
+  "precision": 0.27522935779816515,
+  "recall": 0.5357142857142857,
+  "f1": 0.36363636363636365,
+  "production_validated": false
+}
