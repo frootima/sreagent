@@ -1,4 +1,54 @@
-# SRE Telemetry Hybrid Model
+# SREAgent Operations Intelligence Platform
+
+SREAgent combines the existing LightGBM + Isolation Forest telemetry model with a
+production-shaped RCA platform:
+
+- A real LangGraph workflow with ordered guardrail, Remedy, Dynatrace, historical
+  RAG, LLM synthesis, and persistence nodes.
+- Separate Dynatrace and BMC Remedy-compatible MCP servers using streamable HTTP.
+- A Dynatrace-backed rolling evaluator that persists live predictions and sends
+  model alerts directly to the workflow through a durable retry outbox.
+- Alerts from the model, generic webhooks, email webhooks, or manual UI tests.
+- Cross-source deduplication and a PostgreSQL incident/workflow/memory store.
+- SREBot with short-term messages, compressed long-term summaries, and episodic
+  incident memory.
+- A React operator console with live workflow events, evidence inspection,
+  incident tracking, chatbot, and Remedy mock-data management.
+- Evidence-only guardrails, structured metrics, JSON tracing, optional LangSmith,
+  AgentOps hooks, and OTLP export.
+
+Start the complete local stack:
+
+```bash
+cp .env.example .env       # keep secrets local and fill only the integrations used
+docker compose -f docker-compose.full.yml up -d --build
+```
+
+Open:
+
+```text
+Operator console       http://localhost:8001
+ML model dashboard     http://localhost:8080
+OpenAPI documentation  http://localhost:8001/docs
+Dynatrace MCP           http://localhost:8002/mcp
+Remedy MCP              http://localhost:8003/mcp
+NATS monitoring         http://localhost:8222
+Prometheus metrics      http://localhost:8001/metrics
+Model status API        http://localhost:8001/api/model/status
+Model predictions API   http://localhost:8001/api/model/predictions
+```
+
+When Dynatrace credentials are absent, the NATS exporter explicitly operates in
+spool-only mode and the Dynatrace MCP agent returns `unavailable` evidence rather
+than inventing telemetry. Set `DYNATRACE_MOCK_MODE=true` only for demonstrations.
+
+See [End-to-End Architecture](docs/END_TO_END_ARCHITECTURE.md) and
+[RCA Workflow](docs/RCA_WORKFLOW.md) for the implementation details. For a single
+consolidated operations, architecture, API, deployment, validation, and
+troubleshooting reference, see the
+[SREAgent System Guide](docs/SRE_AGENT_SYSTEM_GUIDE.md).
+
+## Telemetry hybrid model
 
 This project trains two complementary models from Dynatrace/NATS telemetry:
 
@@ -79,3 +129,63 @@ alert
 
 The default novel-pattern alert is the 99th healthy-baseline percentile. The LightGBM threshold
 is selected from grouped out-of-fold predictions and saved with the artifact.
+
+## Live NATS/Dynatrace flow
+
+`streaming_runtime.py` provides the live exporter boundary. It consumes JSON events from NATS,
+fans each event into independent `export`, `alert`, and `audit` branches, spools an audit copy,
+and publishes Dynatrace Metrics v2 line protocol. Export is opt-in and requires
+`DYNATRACE_EXPORT_ENABLED=true`, `DYNATRACE_URL`, and dedicated write credentials
+(`DYNATRACE_INGEST_API_TOKEN` or the `DYNATRACE_INGEST_CLIENT_*` variables). Read-only MCP
+credentials are intentionally never reused for ingest. Never commit credentials:
+
+```bash
+python streaming_runtime.py --nats --subject 'nats.metrics.>' --branches export,alert,audit
+```
+
+The exporter maps the NATS aliases to namespaced Dynatrace keys by default:
+
+```text
+cpu           -> sreagent.nats.cpu
+memory        -> sreagent.nats.memory
+rtt           -> sreagent.nats.rtt
+pending_bytes -> sreagent.nats.pending_bytes
+throughput    -> sreagent.nats.throughput
+```
+
+Override this with `MODEL_DYNATRACE_METRICS` when the tenant already uses other
+metric keys. The live evaluator reads the rolling window back from Dynatrace via
+the read-only MCP boundary, scores only the newest completed minute for each host,
+writes predictions to `data/model/predictions.jsonl`, and POSTs alerts directly to
+`/webhooks/alert`. Failed workflow deliveries remain in `data/model/status.json`
+and are retried on the next polling cycle.
+
+The production evaluator command is:
+
+```bash
+python live_evaluator.py \
+  --source dynatrace \
+  --model artifacts/telemetry_model.joblib \
+  --dynatrace-mcp-url http://localhost:8002/mcp \
+  --workflow-url http://localhost:8001/webhooks/alert
+```
+
+The local fan-out file is only an explicit development fallback:
+
+```bash
+python live_evaluator.py --source spool --input data/stream/metrics.jsonl \
+  --model artifacts/telemetry_model.joblib \
+  --once
+```
+
+The dashboard at port `8080` reads the evaluator status, predictions, and alert
+delivery audit. The same data is visible in the ML evaluator page of the operator
+console. The frozen model is never retrained while incidents are active.
+
+Two Dynatrace permissions are deliberately separated:
+
+- Export requires `DYNATRACE_EXPORT_ENABLED=true` and a dedicated credential with
+  `metrics.ingest`.
+- Model reads and RCA evidence use either Platform OAuth/Grail read scopes or a
+  Classic Environment API token. `DYNATRACE_MODEL_QUERY_MODE=auto` prefers the
+  Classic Metrics v2 query when that token is configured and otherwise uses Grail.

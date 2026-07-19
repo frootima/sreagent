@@ -1,0 +1,16 @@
+services:
+  nats:
+    image: nats:latest
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+  exporter:
+    build: .
+    command: python3 streaming_runtime.py --nats --subject 'nats.metrics.>' --branches export,alert,audit
+    depends_on: [nats]
+    environment:
+      NATS_URL: nats://nats:4222
+      DYNATRACE_URL: ${DYNATRACE_URL}
+      DYNATRACE_API_TOKEN: ${DYNATRACE_API_TOKEN}
+    volumes: ["./data:/app/data"]

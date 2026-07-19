@@ -1,0 +1,160 @@
+x-app-environment: &app-environment
+  SREAGENT_DB_URL: postgresql://sreagent:${POSTGRES_PASSWORD:-change-me}@postgres:5432/sreagent
+  DYNATRACE_MCP_URL: http://dynatrace-mcp:8002/mcp
+  REMEDY_MCP_URL: http://remedy-mcp:8003/mcp
+  NATS_URL: nats://nats:4222
+  MODEL_WORKFLOW_URL: http://workflow-api:8001/webhooks/alert
+  MODEL_STATUS_PATH: data/model/status.json
+  MODEL_PREDICTIONS_PATH: data/model/predictions.jsonl
+  MODEL_ALERTS_PATH: data/model/alerts.jsonl
+  REMEDY_MOCK_MODE: "true"
+  REMEDY_SEED_DEMO: "true"
+
+x-app: &app
+  image: sreagent-app:local
+  env_file: [.env]
+  restart: unless-stopped
+
+services:
+  nats:
+    image: nats:latest
+    command: ["-js", "-m", "8222"]
+    restart: unless-stopped
+    ports: ["4222:4222", "8222:8222"]
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sreagent
+      POSTGRES_USER: sreagent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    ports: ["5432:5432"]
+    volumes: ["sreagent_pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sreagent -d sreagent"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  dynatrace-mcp:
+    <<: *app
+    command: python3 mcp_servers.py dynatrace --transport http --host 0.0.0.0 --port 8002
+    environment:
+      <<: *app-environment
+      SREAGENT_SERVICE: dynatrace-mcp
+    ports: ["8002:8002"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1',8002),2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  remedy-mcp:
+    <<: *app
+    command: python3 mcp_servers.py remedy --transport http --host 0.0.0.0 --port 8003
+    environment:
+      <<: *app-environment
+      SREAGENT_SERVICE: remedy-mcp
+    ports: ["8003:8003"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1',8003),2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  workflow-api:
+    <<: *app
+    build: .
+    command: uvicorn workflow_api:app --host 0.0.0.0 --port 8001
+    environment:
+      <<: *app-environment
+      SREAGENT_SERVICE: workflow-api
+    ports: ["8001:8001"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      dynatrace-mcp:
+        condition: service_healthy
+      remedy-mcp:
+        condition: service_healthy
+    volumes: ["./data:/app/data"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  telemetry-publisher:
+    <<: *app
+    command: python3 nats_publisher.py --interval 2
+    environment:
+      <<: *app-environment
+      SREAGENT_SERVICE: telemetry-publisher
+    depends_on: [nats]
+
+  exporter:
+    <<: *app
+    command: ["python3", "streaming_runtime.py", "--nats", "--offline-if-unconfigured", "--subject", "nats.metrics.>", "--branches", "export,alert,audit", "--spool", "data/stream/metrics.jsonl"]
+    environment:
+      <<: *app-environment
+      SREAGENT_SERVICE: dynatrace-exporter
+    depends_on: [nats]
+    volumes: ["./data:/app/data"]
+
+  evaluator:
+    <<: *app
+    command: python3 live_evaluator.py --source dynatrace --model artifacts/telemetry_model.joblib --predictions data/model/predictions.jsonl --alerts data/model/alerts.jsonl --status data/model/status.json --dynatrace-mcp-url http://dynatrace-mcp:8002/mcp --workflow-url http://workflow-api:8001/webhooks/alert
+    environment:
+      <<: *app-environment
+      SREAGENT_SERVICE: model-evaluator
+    depends_on:
+      exporter:
+        condition: service_started
+      dynatrace-mcp:
+        condition: service_healthy
+      workflow-api:
+        condition: service_healthy
+    volumes: ["./data:/app/data", "./artifacts:/app/artifacts:ro"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from pathlib import Path; assert Path('data/model/status.json').exists()"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+  model-ui:
+    <<: *app
+    command: python3 dashboard.py --port 8080 --status data/model/status.json --predictions data/model/predictions.jsonl --alerts data/model/alerts.jsonl
+    environment:
+      <<: *app-environment
+      SREAGENT_SERVICE: model-ui
+    ports: ["8080:8080"]
+    depends_on:
+      evaluator:
+        condition: service_healthy
+    volumes: ["./data:/app/data:ro"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  alert-bridge:
+    <<: *app
+    profiles: ["legacy-spool-bridge"]
+    command: python3 alert_bridge.py --url http://workflow-api:8001/webhooks/alert
+    environment:
+      <<: *app-environment
+      SREAGENT_SERVICE: alert-bridge
+    depends_on:
+      workflow-api:
+        condition: service_healthy
+      evaluator:
+        condition: service_started
+    volumes: ["./data:/app/data"]
+
+volumes:
+  sreagent_pg:

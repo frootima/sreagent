@@ -1,0 +1,87 @@
+{
+  "status": "healthy",
+  "service": "model-evaluator",
+  "source": "dynatrace",
+  "model": {
+    "path": "artifacts/telemetry_model.joblib",
+    "created_at": "2026-07-18T00:37:39.254900+00:00",
+    "feature_count": 45,
+    "alert_threshold": 0.233557709627217,
+    "summary": {
+      "rows": 630,
+      "hosts": 14,
+      "timestamps": 45,
+      "positive_rows": 56,
+      "positive_timestamps": 4,
+      "label_source": "availability < 0.999",
+      "validation_mode": "stratified grouped CV by timestamp",
+      "threshold": 0.233557709627217,
+      "average_precision": 0.23402481650092122,
+      "roc_auc": 0.7895097063215529,
+      "precision": 0.27522935779816515,
+      "recall": 0.5357142857142857,
+      "f1": 0.36363636363636365,
+      "production_validated": false
+    }
+  },
+  "metric_map": {
+    "cpu": "sreagent.nats.cpu",
+    "memory": "sreagent.nats.memory",
+    "rtt": "sreagent.nats.rtt",
+    "pending_bytes": "sreagent.nats.pending_bytes",
+    "throughput": "sreagent.nats.throughput"
+  },
+  "poll_seconds": 60.0,
+  "window_minutes": 45,
+  "updated_at": "2026-07-19T04:27:31.241310+00:00",
+  "pending_alert_count": 0,
+  "source_detail": {
+    "mode": "live-grail",
+    "point_count": 195,
+    "metric_errors": []
+  },
+  "last_poll_at": "2026-07-19T04:27:31.241278+00:00",
+  "last_error": "",
+  "new_predictions": 1,
+  "warmup": {
+    "required_points_per_host": 6,
+    "available_points": 25
+  },
+  "prediction_count": 19,
+  "last_prediction": {
+    "timestamp": "2026-07-19T04:27:00+00:00",
+    "evaluated_at": "2026-07-19T04:27:31.231182+00:00",
+    "host": "nats-app",
+    "source": "dynatrace",
+    "source_mode": "live-grail",
+    "metrics": {
+      "cpu": 44.0679,
+      "memory": 58.087987500000004,
+      "pending_bytes": 111.54126000000001,
+      "rtt": 13.440057142857142,
+      "throughput": 999.7574
+    },
+    "known_risk_probability": 0.051669878272097514,
+    "novelty_percentile": 0.9825783972125436,
+    "known_pattern_alert": false,
+    "novel_pattern_alert": false,
+    "alert": false
+  },
+  "queued_alerts": 0,
+  "hosts_evaluated": 2,
+  "pending_alerts": [],
+  "last_alert_at_by_host": {
+    "nats-app": "2026-07-19T04:11:00+00:00"
+  },
+  "delivered_alert_ids": [
+    "MLA-AB6E29DD0CC7E6EC"
+  ],
+  "alerts_delivered": 1,
+  "last_alert_delivery": {
+    "status": "accepted",
+    "incident_id": "INC-8A9E6F05F657",
+    "run_id": "RUN-89E6C76374E1",
+    "severity": "HIGH",
+    "service": "nats-streaming"
+  }
+}

@@ -471,7 +471,11 @@ Do not score a single isolated minute if rolling behavior matters. A production 
 | `src/sreagent/model.py` | Train, validate, save, load, and score LightGBM and Isolation Forest |
 | `train.py` | Training command-line entry point |
 | `score.py` | Incoming scoring command-line entry point |
+| `live_evaluator.py` | Poll Dynatrace through MCP, score rolling host windows, persist predictions, and deliver alerts |
+| `src/sreagent/dynatrace_metrics.py` | Safe metric mapping plus Grail/Classic response normalization |
+| `dashboard.py` | Live evaluator status and prediction UI/API on port 8080 |
 | `tests/test_pipeline.py` | Parser and hybrid-pipeline automated tests |
+| `tests/test_live_model.py` | Dynatrace normalization, live inference, deduplication, and workflow-delivery tests |
 | `artifacts/telemetry_model.metrics.json` | Metrics from the latest training run |
 | `predictions.csv` | Latest scoring output |
 
@@ -491,6 +495,10 @@ At minimum:
 10. Add drift monitoring, missing-metric alerts, schema validation, model versioning, and rollback.
 11. Add alert persistence and deduplication so 14 affected host rows do not create 14 operator notifications.
 12. Add SHAP-based prediction explanations before passing the signal to the RCA workflow.
+
+The runtime now provides durable alert delivery, per-host cooldown, and workflow
+deduplication. The remaining production-readiness items in this list concern model
+quality, labels, drift, explainability, and operating-policy validation.
 
 ## 15. Recommended weekly retraining lifecycle
 
